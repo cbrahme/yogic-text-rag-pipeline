@@ -23,12 +23,12 @@ from prompt_engine import (
     build_rag_messages,
     extract_citations,
     verify_citations,
-    align_query_terminology
+    build_search_query
 )
 
 # Default generation & retrieval parameters
 DEFAULT_MODEL = "gpt-4o-mini"
-DEFAULT_TOP_K = 4
+DEFAULT_TOP_K = 6
 DEFAULT_TEMPERATURE = 0.2
 
 # Load environment variables
@@ -214,6 +214,7 @@ with st.sidebar:
     if st.button("🗑️ Clear Chat Memory", use_container_width=True):
         st.session_state.messages = []
         st.session_state.sources_history = {}
+        st.session_state.last_search_query = None
         st.rerun()
 
 
@@ -258,14 +259,9 @@ if prompt:
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    # 2. Contextual query enrichment for pronouns if applicable
-    search_query = prompt
-    if len(st.session_state.messages) > 1:
-        prev_user_msg = next((m["content"] for m in reversed(st.session_state.messages[:-1]) if m["role"] == "user"), None)
-        if prev_user_msg:
-            aligned_terms = align_query_terminology(prev_user_msg)
-            if aligned_terms and any(p in prompt.lower().split() for p in ["it", "its", "this", "that", "these", "practice", "technique"]):
-                search_query = f"{prompt} ({', '.join(aligned_terms)})"
+    # 2. Search query: resolves pronoun follow-ups ("What are its benefits?") from the
+    #    previous turn and adds this edition's Sanskrit terms for English names
+    search_query = build_search_query(prompt, st.session_state.get("last_search_query"))
 
     # 3. Retrieve Scripture Chunks
     # (search embeds the query via OpenAI, so it can fail like the chat call)
@@ -330,3 +326,4 @@ if prompt:
         "sources": retrieved_sources,
         "citations": citations
     }
+    st.session_state.last_search_query = search_query

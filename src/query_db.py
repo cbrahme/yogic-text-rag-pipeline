@@ -11,6 +11,8 @@ Provides unified retrieval across yoga scriptures combining:
    - Guarantees 100% precision on technical and transliterated Sanskrit terms (Viparita Karani, Sushumna, etc.).
 3. Reciprocal Rank Fusion (RRF):
    - Merges dense and sparse result lists using Cormack's RRF algorithm ($k=60$).
+   - Adds a third list when the query names a practice heading (e.g. "Maha Mudra"):
+     the verses of that practice's section, from its heading up to the next heading.
 4. Metadata Filters:
    - Filter by book, chapter, or sloka-only.
 5. Interactive & Benchmark Modes:
@@ -57,6 +59,100 @@ def tokenize_for_bm25(text: str, filter_stopwords: bool = False) -> List[str]:
         filtered = [t for t in tokens if t not in CONVERSATIONAL_QUESTION_STOPWORDS]
         return filtered if filtered else tokens
     return tokens
+
+
+# A practice heading opens a verse, e.g. "MAHA MUDRA (the great attitude)"
+SECTION_HEADING_RE = re.compile(r"^([A-Z][A-Z'’\- /]{3,}?)\s*(?:\(([^)]*)\))?\s*$")
+# Generic trailing words that can be dropped from a heading name ("ujjayi pranayama" -> "ujjayi")
+GENERIC_NAME_SUFFIXES = ("pranayama", "mudra", "bandha")
+
+
+def normalize_for_matching(text: str) -> str:
+    """Lowercases and reduces text to space-separated words, padded for whole-phrase matching."""
+    words = re.findall(r"[a-z0-9]+", text.lower().replace("’", "'").replace("'", ""))
+    return " " + " ".join(words) + " "
+
+
+def chunk_heading(chunk: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+    """
+    Returns (name, gloss) when a chunk opens a new practice section, e.g.
+    ("maha mudra", "the great attitude"). Only the first part of a verse can open one.
+    """
+    # chunk_type is "verse" or "verse_subchunk" for verse-strategy books
+    if chunk.get("sub_chunk_index") or not str(chunk.get("chunk_type", "verse")).startswith("verse"):
+        return None
+    content = chunk.get("content", "")
+    body = content.split("\n\n", 1)[1] if "\n\n" in content else content
+    first_line = body.strip().split("\n", 1)[0].strip()
+    match = SECTION_HEADING_RE.match(first_line)
+    if not match:
+        return None
+    name = normalize_for_matching(match.group(1)).strip()
+    gloss = normalize_for_matching(match.group(2) or "").strip()
+    return (name, gloss) if name else None
+
+
+def section_aliases(name: str, gloss: str, ambiguous_words: set) -> List[str]:
+    """
+    Phrases that name a section in a user question: the heading name, the name without a
+    generic suffix (unless the remaining word is shared by other headings, like "maha"),
+    and the English gloss without a leading "the" or trailing "pose" (two words or more).
+    """
+    aliases = [name]
+    words = name.split()
+    if len(words) >= 2 and words[-1] in GENERIC_NAME_SUFFIXES:
+        short = " ".join(words[:-1])
+        if short not in ambiguous_words:
+            aliases.append(short)
+    gloss_words = gloss.split()
+    if gloss_words[:1] == ["the"]:
+        gloss_words = gloss_words[1:]
+    for candidate in (gloss_words, gloss_words[:-1] if gloss_words[-1:] == ["pose"] else []):
+        if len(candidate) >= 2:
+            aliases.append(" ".join(candidate))
+    return list(dict.fromkeys(aliases))
+
+
+def _canonical_order(chunk: Dict[str, Any]) -> Tuple[int, int, int]:
+    return (
+        int(chunk.get("chapter_number") or 0),
+        int(chunk.get("verse_start") or 0),
+        int(chunk.get("sub_chunk_index") or 0),
+    )
+
+
+def build_section_index(chunks: List[Dict[str, Any]]) -> Dict[str, List[str]]:
+    """
+    Groups verse chunks into practice sections: each heading verse plus the verses that
+    follow it, up to the next heading or the end of the chapter. For example, the
+    MOOLA BANDHA section covers its technique verses and the benefit verses after them.
+    Returns {alias phrase: [chunk ids in book order]}.
+    """
+    ordered = sorted(chunks, key=_canonical_order)
+    sections: List[Tuple[str, str, List[str]]] = []
+    current: Optional[Tuple[str, str, List[str]]] = None
+    current_chapter = None
+    for chunk in ordered:
+        chapter = chunk.get("chapter_number")
+        if chapter != current_chapter:
+            current, current_chapter = None, chapter
+        heading = chunk_heading(chunk)
+        if heading:
+            current = (heading[0], heading[1], [])
+            sections.append(current)
+        if current is not None:
+            current[2].append(chunk["chunk_id"])
+
+    # First words shared by several headings ("maha" mudra/bandha/vedha) are too vague alone
+    first_words = [name.split()[0] for name, _, _ in sections]
+    ambiguous = {w for w in first_words if first_words.count(w) > 1}
+
+    index: Dict[str, List[str]] = {}
+    for name, gloss, ids in sections:
+        for alias in section_aliases(name, gloss, ambiguous):
+            index.setdefault(alias, [])
+            index[alias].extend(i for i in ids if i not in index[alias])
+    return index
 
 
 def chunk_matches_filter(chunk: Dict[str, Any], where: Optional[Dict[str, Any]]) -> bool:
@@ -199,6 +295,20 @@ class HybridRetriever:
         self.chunks = chunks
         self.chunk_by_id = {c["chunk_id"]: c for c in chunks}
         self.bm25 = BM25Okapi([tokenize_for_bm25(c["content"]) for c in chunks])
+        self.sections = build_section_index(chunks)
+
+    def sections_named_in(self, query: str) -> List[str]:
+        """
+        Chunk ids of the practice sections the query names (e.g. "maha mudra"), in book order.
+        When one alias contains another ("maha vedha mudra" vs "vedha"), only the longer counts.
+        """
+        padded = normalize_for_matching(query)
+        matched = [a for a in self.sections if f" {a} " in padded]
+        matched = [a for a in matched if not any(a != b and f" {a} " in f" {b} " for b in matched)]
+        ids: List[str] = []
+        for alias in matched:
+            ids.extend(i for i in self.sections[alias] if i not in ids)
+        return ids
 
     def embed_query(self, query: str) -> List[float]:
         """Embeds query text using OpenAI text-embedding-3-small."""
@@ -309,6 +419,21 @@ class HybridRetriever:
         for r in bm25_results:
             rrf_scores[r.chunk_id] = rrf_scores.get(r.chunk_id, 0.0) + (1.0 / (self.rrf_k + r.bm25_rank))
             bm25_info[r.chunk_id] = (r.bm25_rank, r.bm25_score)
+
+        # 4. Section vote: when the query names a practice ("maha mudra"), chunks from that
+        #    practice's section get a third ranked list, so a similarly named practice
+        #    (maha bandha) cannot crowd them out. Ordered by their best dense/BM25 rank, then book order.
+        section_ids = [
+            c_id for c_id in self.sections_named_in(query)
+            if chunk_matches_filter(self.chunk_by_id[c_id], where)
+        ]
+        if section_ids:
+            def best_rank(c_id: str) -> int:
+                ranks = [r for r in (dense_info.get(c_id, (None,))[0], bm25_info.get(c_id, (None,))[0]) if r]
+                return min(ranks) if ranks else fetch_k + 1
+            section_ids.sort(key=best_rank)  # stable: unranked chunks stay in book order
+            for rank, c_id in enumerate(section_ids, start=1):
+                rrf_scores[c_id] = rrf_scores.get(c_id, 0.0) + (1.0 / (self.rrf_k + rank))
 
         # Sort by RRF score descending
         sorted_ids = sorted(rrf_scores.keys(), key=lambda cid: rrf_scores[cid], reverse=True)[:top_k]

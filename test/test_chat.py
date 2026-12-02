@@ -79,6 +79,13 @@ class TestChatSession(unittest.TestCase):
             independent_q
         )
 
+    def test_followup_of_followup_keeps_topic(self):
+        """A second follow-up uses the previous search query, which still names the practice."""
+        self.session.last_query = "What are its benefits?"
+        self.session.last_search_query = "What are its benefits? (Moola Bandha)"
+        resolved = self.session._resolve_conversational_query("Is it safe for beginners?")
+        self.assertIn("Moola Bandha", resolved)
+
     def test_clear_history(self):
         """Verifies memory clearing resets history, last sources, and citations."""
         self.session.history = [{"role": "user", "content": "hello"}]

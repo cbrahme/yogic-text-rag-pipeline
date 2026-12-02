@@ -40,6 +40,7 @@ flowchart TD
         TermAlign --> RRF{"Hybrid Retriever (RRF)"}
         RRF -->|Dense Vector Search| Chroma
         RRF -->|Sparse Lexical Search| BM25["BM25 Index (built from ChromaDB documents)"]
+        RRF -->|Practice Named in Query| Sections["Practice Sections (heading verse + following verses)"]
         Chroma -.->|documents + metadata| BM25
         RRF --> Context["Ranked Scripture Context & Metadata"]
         Context --> Prompt["Prompt Engine (Scholar Persona + Guardrails)"]
@@ -53,8 +54,9 @@ flowchart TD
 ## Features
 
 - **Hybrid Search with Reciprocal Rank Fusion (RRF)**: Merges dense embeddings with BM25 keyword matching so both exact Sanskrit terms and thematic queries retrieve top-scoring verses.
+- **Practice Sections**: When a question names a practice (*"Maha Mudra"*, *"spinal twist"*), the verses under that practice's heading, up to the next heading, get an extra vote in the fusion. This keeps similarly named practices (Maha Mudra vs. Maha Bandha) apart and brings in benefit verses that follow the technique.
 - **Dual-Ceiling Chunking**: Enforces strict dual caps (e.g., $\le$ 2000 characters and $\le$ 600 BPE tokens using `cl100k_base`), with Sanskrit transliteration diacritic-expansion handling.
-- **Conversational Memory**: Follow-up questions with pronouns (e.g., *"What are its benefits?"*) automatically resolve context from prior turns.
+- **Conversational Memory**: Follow-up questions with pronouns (e.g., *"What are its benefits?"*) automatically resolve context from prior turns, in both the web app and the CLI.
 - **Source Attribution**: The Streamlit interface displays source cards showing chapter title, verse number, page range, and the retrieved scripture text.
 - **Graceful Error Handling**: Invalid API keys, exhausted credits, rate limits, timeouts and network failures show a short, actionable message in both the web app and the CLI instead of a stack trace; the failed question is not saved, so it can simply be asked again.
 - **Runs From Any Directory**: Config and data paths resolve from the project root, and querying never silently creates an empty index.
