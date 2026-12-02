@@ -24,6 +24,7 @@ from prompt_engine import (
     SYSTEM_PROMPT_TEMPLATE,
     YOGA_SYNONYM_LEXICON,
     align_query_terminology,
+    build_search_query,
     reorder_chunks_chronologically,
     format_context_for_prompt,
     build_citation_label,
@@ -72,6 +73,35 @@ class TestDualLanguageAlignment(unittest.TestCase):
     def test_no_matches_returns_empty(self):
         terms = align_query_terminology("What is the meaning of life?")
         self.assertEqual(terms, [])
+
+
+class TestBuildSearchQuery(unittest.TestCase):
+    """Verifies the retrieval query: follow-up topics and this edition's terms."""
+
+    def test_followup_gets_previous_topic(self):
+        self.assertEqual(
+            build_search_query("What are its benefits?", "How to perform Moola Bandha?"),
+            "What are its benefits? (Moola Bandha)",
+        )
+
+    def test_followup_without_previous_turn_is_unchanged(self):
+        self.assertEqual(build_search_query("What are its benefits?"), "What are its benefits?")
+
+    def test_long_question_is_not_a_followup(self):
+        query = "Explain the causes of failure in yoga according to Chapter 1 of this text"
+        self.assertEqual(build_search_query(query, "How to perform Moola Bandha?"), query)
+
+    def test_english_name_gets_sanskrit_term(self):
+        self.assertEqual(build_search_query("How do I do the root lock?"), "How do I do the root lock? (moola bandha)")
+
+    def test_sanskrit_term_not_repeated(self):
+        self.assertEqual(build_search_query("How to perform Moola Bandha?"), "How to perform Moola Bandha?")
+
+    def test_variant_spelling_gets_book_spelling(self):
+        self.assertIn("vipareeta karani", build_search_query("How does Viparita Karani conquer death?"))
+
+    def test_other_names_question_gets_synonym_term(self):
+        self.assertIn("synonymous terms", build_search_query("What other names does the text give for samadhi?"))
 
 
 class TestContextAssembly(unittest.TestCase):

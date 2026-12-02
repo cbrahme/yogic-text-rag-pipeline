@@ -17,7 +17,6 @@ Provides:
 import os
 import sys
 import traceback
-import re
 import argparse
 from typing import Dict, Any, List, Optional, Tuple, Iterator
 
@@ -32,7 +31,7 @@ from prompt_engine import (
     build_rag_messages,
     extract_citations,
     verify_citations,
-    align_query_terminology
+    build_search_query
 )
 
 load_dotenv()
@@ -49,7 +48,7 @@ class ChatSession:
         config_path: str = "configs/hatha_yoga_pradipika.yaml",
         model: str = "gpt-4o-mini",
         temperature: float = 0.2,
-        top_k: int = 4,
+        top_k: int = 6,
         max_history_turns: int = 6,
         api_key: Optional[str] = None
     ):
@@ -74,6 +73,7 @@ class ChatSession:
         self.history: List[Dict[str, str]] = []
         self.chapter_filter: Optional[int] = None
         self.last_query: Optional[str] = None
+        self.last_search_query: Optional[str] = None
         self.last_sources: List[SearchResult] = []
         self.last_citations: List[Dict[str, str]] = []
 
@@ -83,22 +83,7 @@ class ChatSession:
         (e.g., 'What are its benefits?', 'How to do it?')
         with context from the previous turn so hybrid search hits the right entity.
         """
-        if not self.last_query:
-            return query
-
-        pronoun_pattern = r'\b(it|its|this|that|these|those|the practice|the technique)\b'
-        words = query.strip().split()
-        if len(words) <= 7 and re.search(pronoun_pattern, query, re.IGNORECASE):
-            # Extract key topic words from previous query
-            prev_terms = align_query_terminology(self.last_query)
-            if prev_terms:
-                return f"{query} ({', '.join(prev_terms)})"
-            # Fallback: append previous query as context
-            clean_prev = re.sub(r'^(what is|how to perform|how to do|tell me about)\s*', '', self.last_query, flags=re.IGNORECASE).strip(' ?.')
-            if clean_prev:
-                return f"{query} ({clean_prev})"
-
-        return query
+        return build_search_query(query, self.last_search_query or self.last_query)
 
     def stream_answer(
         self,
@@ -126,6 +111,7 @@ class ChatSession:
         )
         self.last_sources = sources
         self.last_query = query
+        self.last_search_query = search_query
 
         # 3. Assemble prompt payload with sliding-window history
         recent_history = self.history[-self.max_history_turns:] if self.history else None
@@ -177,6 +163,7 @@ class ChatSession:
         """Resets conversational history buffer."""
         self.history = []
         self.last_query = None
+        self.last_search_query = None
         self.last_sources = []
         self.last_citations = []
 
@@ -316,7 +303,7 @@ def main():
     parser.add_argument("--config", default="configs/hatha_yoga_pradipika.yaml", help="Path to YAML config")
     parser.add_argument("--model", default="gpt-4o-mini", help="OpenAI chat model (default: gpt-4o-mini)")
     parser.add_argument("--temperature", type=float, default=0.2, help="Sampling temperature (default: 0.2)")
-    parser.add_argument("--top-k", "-k", type=int, default=4, help="Retrieval depth (default: 4)")
+    parser.add_argument("--top-k", "-k", type=int, default=6, help="Retrieval depth (default: 6)")
     parser.add_argument("--chapter", "-c", type=int, default=None, help="Filter by chapter number (1-4)")
     parser.add_argument("--query", "-q", default=None, help="Single question mode (non-interactive)")
     parser.add_argument("--sources", action="store_true", help="Print retrieved sources after answer")

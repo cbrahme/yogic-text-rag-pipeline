@@ -99,9 +99,9 @@ YOGA_SYNONYM_LEXICON: Dict[str, str] = {
     "cleansing the stomach": "dhauti",
     "cloth cleansing": "vastra dhauti",
     "cloth wash": "vastra dhauti",
-    "fire wash": "agnisar kriya",
-    "fire cleansing": "agnisar kriya",
-    "fire breath": "agnisar",
+    "fire wash": "agnisara",
+    "fire cleansing": "agnisara",
+    "fire breath": "agnisara",
     "abdominal churning": "nauli",
     "churning of the abdomen": "nauli",
     "rectal cleansing": "basti",
@@ -112,8 +112,25 @@ YOGA_SYNONYM_LEXICON: Dict[str, str] = {
     "gazing": "trataka",
     "steady gazing": "trataka",
     "candle gazing": "trataka",
-    "skull shining": "kapalabhati",
-    "frontal brain cleansing": "kapalabhati",
+    "skull shining": "kapalbhati",
+    "frontal brain cleansing": "kapalbhati",
+
+    # Common alternative spellings -> this edition's spelling
+    "viparita karani": "vipareeta karani",
+    "kapalabhati": "kapalbhati",
+    "sheetkari": "seetkari",
+    "sitkari": "seetkari",
+    "sitali": "sheetali",
+    "mula bandha": "moola bandha",
+    "mulabandha": "moola bandha",
+
+    # Questions about alternative names (e.g. "other names for samadhi")
+    "other names": "synonymous terms",
+    "different names": "synonymous terms",
+    "synonyms": "synonymous terms",
+    "synonym": "synonymous terms",
+    "also called": "synonymous terms",
+    "also known as": "synonymous terms",
 
     # Pranayama / Breath retention
     "bellows breath": "bhastrika",
@@ -121,13 +138,13 @@ YOGA_SYNONYM_LEXICON: Dict[str, str] = {
     "victorious breath": "ujjayi",
     "psychic breath": "ujjayi",
     "cooling breath": "sheetali",
-    "hissing breath": "sheetkari",
+    "hissing breath": "seetkari",
     "humming breath": "bhramari",
     "bee breath": "bhramari",
     "retention": "kumbhaka",
     "breath retention": "kumbhaka",
-    "spontaneous retention": "kevali kumbhaka",
-    "isolated retention": "kevali kumbhaka",
+    "spontaneous retention": "kevala kumbhaka",
+    "isolated retention": "kevala kumbhaka",
     "alternate nostril": "nadi shodhana",
     "channel purification": "nadi shodhana",
     "channel cleansing": "nadi shodhana",
@@ -149,10 +166,10 @@ YOGA_SYNONYM_LEXICON: Dict[str, str] = {
     "great piercing": "maha vedha",
     "tongue lock": "khechari mudra",
     "space moving": "khechari mudra",
-    "inverted pose": "viparita karani",
-    "inverted practice": "viparita karani",
-    "inverted psychic attitude": "viparita karani",
-    "reverse seal": "viparita karani",
+    "inverted pose": "vipareeta karani",
+    "inverted practice": "vipareeta karani",
+    "inverted psychic attitude": "vipareeta karani",
+    "reverse seal": "vipareeta karani",
     "thunderbolt lock": "vajroli mudra",
     "serpent power": "kundalini",
     "coiled power": "kundalini",
@@ -169,7 +186,7 @@ YOGA_SYNONYM_LEXICON: Dict[str, str] = {
     "adept pose": "siddhasana",
     "auspicious pose": "swastikasana",
     "lion pose": "simhasana",
-    "hero pose": "virasana",
+    "hero pose": "veerasana",
     "back stretching pose": "paschimottanasana",
 }
 
@@ -199,6 +216,39 @@ def align_query_terminology(query: str) -> List[str]:
                 discovered_sanskrit.append(sanskrit_term)
 
     return discovered_sanskrit
+
+
+FOLLOWUP_PRONOUN_PATTERN = r"\b(it|its|this|that|these|those|the practice|the technique)\b"
+QUESTION_FRAMING_PATTERN = (
+    r"^(what is|what are|how to perform|how to do|how to practice|how do i do|how do i practice|"
+    r"how do you practice|how do you do|how is|explain how|explain|describe|tell me about)\s+"
+)
+
+
+def build_search_query(query: str, previous_search_query: Optional[str] = None) -> str:
+    """
+    Builds the text sent to retrieval (the LLM still sees the user's own words):
+    1. A short follow-up that points back with a pronoun ("What are its benefits?")
+       gets the previous turn's topic appended, e.g. "What are its benefits? (Moola Bandha)".
+    2. English or variant names get this edition's Sanskrit terms appended
+       ("root lock" -> "moola bandha"), so keyword search and section matching can find them.
+    """
+    search = query.strip()
+    if (
+        previous_search_query
+        and len(search.split()) <= 7
+        and re.search(FOLLOWUP_PRONOUN_PATTERN, search, re.IGNORECASE)
+    ):
+        topic = re.sub(QUESTION_FRAMING_PATTERN, "", previous_search_query.strip(), flags=re.IGNORECASE)
+        topic = topic.strip(" ?.")
+        if topic:
+            search = f"{search} ({topic})"
+
+    lowered = search.lower()
+    terms = [t for t in align_query_terminology(search) if t not in lowered]
+    if terms:
+        search = f"{search} ({', '.join(terms)})"
+    return search
 
 
 # ============================================================================
