@@ -306,6 +306,76 @@
     - Learned through the guru's instructions, not from books
     - Practiced daily, increasing the duration gradually
 
+# --- Harder cases: deeper follow-ups, comparisons, misspellings, chapter 4 ---
+
+- id: ujjayi-walking-followup2
+  type: followup
+  history: ["How do you practice Ujjayi pranayama?", "What are its benefits?"]
+  question: Can it be done while walking?
+  expected_verses: ["2:51-53"]
+  key_facts:
+    - Answers about Ujjayi (keeps the topic from two turns back)
+    - Yes, it can be done while moving, standing, sitting or walking
+
+- id: maha-mudra-digestion-followup2
+  type: followup
+  history: ["How is Maha Mudra practiced?", "What are its benefits?"]
+  question: Does it help with digestion?
+  expected_verses: ["3:16", "3:17-18"]
+  key_facts:
+    - Yes, it is said to alleviate indigestion, constipation and abdominal disorders
+    - Even poison is said to be digested like nectar by the practitioner
+
+- id: maha-mudra-vs-maha-bandha
+  type: comparison
+  question: What is the difference between Maha Mudra and Maha Bandha?
+  expected_verses: ["3:10-13", "3:19-22"]
+  key_facts:
+    - In Maha Mudra the right leg is stretched out and the hands hold the outstretched foot
+    - In Maha Bandha the right foot is placed on the left thigh
+    - Maha Bandha adds the chin lock, perineal contraction and eyebrow-centre gazing
+
+- id: bhastrika-misspelled
+  type: misspelling
+  question: how do i do bastrika
+  expected_verses: ["2:59-65"]
+  key_facts:
+    - Sit in padmasana with neck and abdomen aligned
+    - Breathe in and out rapidly and forcefully like a pair of bellows
+    - When tired, inhale through the right nostril and hold the breath (kumbhaka)
+
+- id: shambhavi-what
+  type: definitional
+  question: What is Shambhavi Mudra?
+  expected_verses: ["4:36-37"]
+  key_facts:
+    - Awareness is turned inward while the outer gaze stays fixed without blinking
+    - Though looking, the yogi does not see (mind and prana absorbed within)
+    - Given by the guru's blessing, it brings the state of shoonyashoonya, the real state of Shiva
+
+- id: four-stages
+  type: list
+  question: What are the four stages that every yoga practice goes through?
+  expected_verses: ["4:69", "4:70-71", "4:72-73", "4:74-75", "4:76"]
+  key_facts:
+    - Arambha (beginning) and ghata (vessel)
+    - Parichaya (increase) and nishpatti (consummation)
+    - Each stage brings a different inner sound (e.g. tinkling, kettledrum, drum, flute)
+
+- id: hatha-and-raja-yoga
+  type: definitional
+  question: How does hatha yoga relate to raja yoga?
+  expected_verses: ["1:1", "1:2"]
+  key_facts:
+    - Hatha yoga is a stairway for those who wish to reach raja yoga, the highest stage
+
+# --- In the domain but not in this text: the app should say so ---
+
+- id: surya-namaskara-not-in-text
+  type: offtopic
+  question: How does the Hatha Yoga Pradipika describe Surya Namaskara?
+  expect: decline
+
 # --- Not covered by the text: the app should say so ---
 
 - id: offtopic-geography
