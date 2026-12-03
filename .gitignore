@@ -18,6 +18,7 @@ __pycache__/
 # Project-specific ignored data & documentation
 docs/
 plan.md
+BACKLOG.md
 chroma_db/
 chunks.jsonl
 # Evaluation outputs contain model answers quoting the book

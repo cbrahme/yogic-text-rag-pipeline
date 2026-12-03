@@ -47,6 +47,8 @@ class TestPromptArchitecture(unittest.TestCase):
         self.assertNotIn("`[Chapter", SYSTEM_PROMPT_TEMPLATE)  # backticked examples taught the model to backtick
         self.assertIn("STRICT FACTUAL GROUNDING", SYSTEM_PROMPT_TEMPLATE)
         self.assertIn("GURU GUIDANCE & ADVANCED PRACTICE WARNINGS", SYSTEM_PROMPT_TEMPLATE)
+        self.assertIn("Do not add details from general yoga knowledge", SYSTEM_PROMPT_TEMPLATE)
+        self.assertIn("Do not add a guru warning that the excerpts do not give", SYSTEM_PROMPT_TEMPLATE)
         self.assertIn("Hatha Yoga Pradipika", SYSTEM_PROMPT_TEMPLATE)
         self.assertIn("Swami Muktibodhananda", SYSTEM_PROMPT_TEMPLATE)
 
