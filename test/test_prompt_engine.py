@@ -40,15 +40,10 @@ class TestPromptArchitecture(unittest.TestCase):
 
     def test_system_prompt_contracts(self):
         """Verifies core citation contracts and safety rules are present in the system prompt."""
-        self.assertIn("MANDATORY CITATION CONTRACT", SYSTEM_PROMPT_TEMPLATE)
-        self.assertIn("Cite as:", SYSTEM_PROMPT_TEMPLATE)
-        self.assertIn("NEVER narrow, split, or recombine a citation", SYSTEM_PROMPT_TEMPLATE)
-        self.assertIn("Never wrap them in backticks", SYSTEM_PROMPT_TEMPLATE)
+        self.assertIn("### CITATIONS", SYSTEM_PROMPT_TEMPLATE)
         self.assertNotIn("`[Chapter", SYSTEM_PROMPT_TEMPLATE)  # backticked examples taught the model to backtick
-        self.assertIn("STRICT FACTUAL GROUNDING", SYSTEM_PROMPT_TEMPLATE)
-        self.assertIn("GURU GUIDANCE & ADVANCED PRACTICE WARNINGS", SYSTEM_PROMPT_TEMPLATE)
-        self.assertIn("Do not add details from general yoga knowledge", SYSTEM_PROMPT_TEMPLATE)
-        self.assertIn("Do not add a guru warning that the excerpts do not give", SYSTEM_PROMPT_TEMPLATE)
+        self.assertIn("Use only what the excerpts say", SYSTEM_PROMPT_TEMPLATE)
+        self.assertIn("Only text under VERSE may be presented as what the verse says", SYSTEM_PROMPT_TEMPLATE)
         self.assertIn("Hatha Yoga Pradipika", SYSTEM_PROMPT_TEMPLATE)
         self.assertIn("Swami Muktibodhananda", SYSTEM_PROMPT_TEMPLATE)
 
@@ -162,19 +157,30 @@ class TestContextAssembly(unittest.TestCase):
         context_str = format_context_for_prompt(ordered)
 
         self.assertIn("--- EXCERPT 1: Chapter 1 (Asana), Verse 26 ---", context_str)
-        self.assertIn("[Chunk ID: hyp_ch01_v026_p01]", context_str)
         self.assertIn("Matsyendrasana technique.", context_str)
 
-        self.assertIn("--- EXCERPT 2: Chapter 3 (Mudra), Verse 61-63 (Part 1/4) ---", context_str)
-        self.assertIn("[Chunk ID: hyp_ch03_v061-063_p01]", context_str)
+        self.assertIn("--- EXCERPT 2: Chapter 3 (Mudra), Verse 61-63 ---", context_str)
         self.assertIn("Moola bandha root sloka and translation.", context_str)
 
         # Each excerpt carries a ready-to-copy canonical citation (singular vs plural verse)
-        self.assertIn("Cite as: [Chapter 1, Verse 26]", context_str)
-        self.assertIn("Cite as: [Chapter 3, Verses 61-63]", context_str)
+        self.assertIn("Label: [Chapter 1, Verse 26]", context_str)
+        self.assertIn("Label: [Chapter 3, Verses 61-63]", context_str)
         # Page numbers are not shown to the model, so it cannot cite them
         self.assertNotIn("Pages", context_str)
         self.assertNotIn("pp.", context_str)
+
+    def test_format_context_labels_verse_and_commentary(self):
+        """Parts of one verse are merged under its full translation, with gaps marked."""
+        base = {"chapter_number": 3, "chapter_title": "Mudra", "verse_start": 10, "verse_end": 11, "verse_label": "10-11",
+                "parent_verse_id": "v10", "chunk_type": "verse_subchunk", "verse_text": "First. (10)\n\nSecond. (11)"}
+        parts = [
+            SearchResult("p2", "[Book | Part 2/4]\n\n[Verse 10-11 Context: First. (10)]\n\nMiddle.", {**base, "sub_chunk_index": 1}, 0.9),
+            SearchResult("p4", "[Book | Part 4/4]\n\n[Verse 10-11 Context: First. (10)]\n\nLast.", {**base, "sub_chunk_index": 3}, 0.8),
+        ]
+        out = format_context_for_prompt(parts)
+        self.assertEqual(out.count("--- EXCERPT"), 1)
+        self.assertIn("VERSE:\nFirst. (10)\n\nSecond. (11)\nCOMMENTARY:\n[...]\n\nMiddle.\n\n[...]\n\nLast.", out)
+        self.assertNotIn("Context:", out)
 
     def test_build_citation_label(self):
         self.assertEqual(
@@ -229,7 +235,7 @@ class TestContextAssembly(unittest.TestCase):
         formatted = format_context_for_prompt([narrative_chunk])
         self.assertIn("--- EXCERPT 1: Chapter 1 (Introduction) ---", formatted)
         self.assertNotIn("Verse None", formatted)
-        self.assertNotIn("Cite as:", formatted)
+        self.assertNotIn("Label:", formatted)
 
 
 class TestMessageBuilder(unittest.TestCase):
@@ -253,7 +259,16 @@ class TestMessageBuilder(unittest.TestCase):
         self.assertIn("USER QUESTION:\nHow to perform root lock?", user_msg)
         self.assertIn("[Scriptural Terminology Note: The query mentions concepts corresponding to Sanskrit scripture terms: moola bandha]", user_msg)
         self.assertIn("RETRIEVED SCRIPTURAL CONTEXT (Hatha Yoga Pradipika):", user_msg)
-        self.assertIn("--- EXCERPT 1: Chapter 3 (Mudra), Verse 61-63 (Part 1/4) ---", user_msg)
+        self.assertIn("--- EXCERPT 1: Chapter 3 (Mudra), Verse 61-63 ---", user_msg)
+
+    def test_excerpts_ordered_by_relevance_with_parts_in_book_order(self):
+        def chunk(cid, verse, part):
+            return SearchResult(cid, f"Text of {cid}.", {"chapter_number": 1, "verse_start": verse, "verse_end": verse,
+                                "verse_label": str(verse), "parent_verse_id": f"v{verse}", "sub_chunk_index": part}, 0.5)
+        ranked = [chunk("v9p2", 9, 1), chunk("v2p1", 2, 0), chunk("v9p1", 9, 0)]
+        text = build_rag_messages(query="q", retrieved_chunks=ranked)[1]["content"]
+        positions = [text.index(f"Text of {cid}.") for cid in ("v9p1", "v9p2", "v2p1")]
+        self.assertEqual(positions, sorted(positions))
 
     def test_build_rag_messages_with_chat_history(self):
         chunk = SearchResult(

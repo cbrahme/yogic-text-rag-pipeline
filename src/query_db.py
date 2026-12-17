@@ -92,6 +92,44 @@ def chunk_heading(chunk: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     return (name, gloss) if name else None
 
 
+def split_verse_and_commentary(chunk: Dict[str, Any]) -> Tuple[str, str]:
+    """
+    Splits a verse chunk's body into (verse translation, commentary), without its header.
+
+    The book's layout is regular: an optional practice heading, then the translation, then
+    the commentary. Grouped verses end with their number, e.g. "(63)"; a single verse is one
+    paragraph, or more when a page break cut it mid-sentence. Later parts of a long verse hold
+    only commentary after their "[Verse ... Context: ...]" anchor, so their verse is "".
+    """
+    paragraphs = [p.strip() for p in chunk.get("content", "").split("\n\n") if p.strip()]
+    if paragraphs and paragraphs[0].startswith("[") and paragraphs[0].endswith("]"):
+        paragraphs = paragraphs[1:]
+    if not str(chunk.get("chunk_type", "")).startswith("verse"):
+        return "", "\n\n".join(paragraphs)
+    if chunk.get("sub_chunk_index"):
+        if paragraphs and re.match(r"\[Verse .*Context:", paragraphs[0], re.DOTALL):
+            paragraphs = paragraphs[1:]
+        return "", "\n\n".join(paragraphs)
+
+    start, end = int(chunk.get("verse_start") or 0), int(chunk.get("verse_end") or 0)
+    cut = 0
+    if end > start:
+        # Last numbered verse found, plus one paragraph for each verse whose number is missing
+        for idx, paragraph in enumerate(paragraphs[:20]):
+            marker = re.search(r"\((\d+)\)$", paragraph)
+            if marker and start <= int(marker.group(1)) <= end:
+                cut = idx + 1 + (end - int(marker.group(1)))
+                if int(marker.group(1)) == end:
+                    break
+    if not cut:
+        # One paragraph, continuing past headings and page breaks until a sentence ends
+        while cut < len(paragraphs):
+            cut += 1
+            if re.search(r"[.!?][)\"'”’]*$", paragraphs[cut - 1]):
+                break
+    return "\n\n".join(paragraphs[:cut]), "\n\n".join(paragraphs[cut:])
+
+
 def section_aliases(name: str, gloss: str, ambiguous_words: set) -> List[str]:
     """
     Phrases that name a section in a user question: the heading name, the name without a
@@ -291,6 +329,15 @@ class HybridRetriever:
 
         if not chunks:
             raise IndexNotFoundError(f"No indexed chunks found in {source}. {BUILD_INDEX_HINT}")
+
+        # Every part of a long verse carries the full verse translation, so the prompt can
+        # always show it even when only a later (commentary) part is retrieved
+        verse_texts = {
+            c["parent_verse_id"]: split_verse_and_commentary(c)[0]
+            for c in chunks if c.get("parent_verse_id") and not c.get("sub_chunk_index")
+        }
+        for c in chunks:
+            c["verse_text"] = verse_texts.get(c.get("parent_verse_id"), "")
 
         self.chunks = chunks
         self.chunk_by_id = {c["chunk_id"]: c for c in chunks}
