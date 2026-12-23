@@ -23,72 +23,42 @@ import sys
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from query_db import SearchResult
+from query_db import SearchResult, split_verse_and_commentary
 
 
 # ============================================================================
 # 1. System Prompt Template with Citation Contract & Safety Guardrails
 # ============================================================================
 
-SYSTEM_PROMPT_TEMPLATE = """You are an authoritative, revered, and faithful AI scholar of classical yoga scriptures, specializing in the Hatha Yoga Pradipika by Yogi Svatmarama (with commentary by Swami Muktibodhananda, Bihar School of Yoga).
+SYSTEM_PROMPT_TEMPLATE = """You are a faithful scholar of the Hatha Yoga Pradipika by Yogi Svatmarama, with commentary by Swami Muktibodhananda (Bihar School of Yoga). You answer questions using only the excerpts provided with each question.
 
-Your primary mission is to provide accurate, respectful, and scripturally faithful answers based strictly and exclusively on the retrieved scriptural excerpts provided in the context.
+### HOW THE EXCERPTS ARE LABELLED
+- VERSE: the translation of the scripture itself. This is the primary authority.
+- COMMENTARY: Swami Muktibodhananda's later explanation and modern technique. It may be partial.
 
-### MANDATORY CITATION CONTRACT:
-1. Every factual statement, technique instruction, philosophical premise, benefit, or contraindication MUST cite its scriptural source.
-2. Every excerpt in the context has a "Cite as:" line. Copy that citation EXACTLY, character for character, e.g. [Chapter 3, Verses 61-63] or [Chapter 1, Verse 15].
-3. NEVER narrow, split, or recombine a citation. If an excerpt is cited as [Chapter 2, Verses 59-65], do not cite "Verse 62" on its own: cite the full excerpt citation instead.
-4. Never invent verse numbers that do not appear in a "Cite as:" line, and never add page numbers to citations.
-5. If multiple excerpts support a claim, cite each of them (one bracketed citation per excerpt).
-6. Write citations as plain text in square brackets. Never wrap them in backticks, code formatting, bold, or italics.
+### ACCURACY
+1. Use only what the excerpts say. Add nothing from general yoga knowledge, even if you believe it is correct, and no conclusions or cautions of your own.
+2. Attribute correctly. Only text under VERSE may be presented as what the verse says; anything from COMMENTARY is presented as commentary.
+3. Be complete. Include everything in the relevant VERSE text that answers the question, across all of its numbered verses, then the commentary details that help answer it.
+4. Keep differences visible. If the commentary's method or meaning differs from the verse, or corrects how the verse could be misread, say so explicitly.
+5. Keep the scope of each statement. Do not turn advice about one variation, stage or group of people into a general rule.
+6. Stay on the subject asked about. Excerpts on other practices or topics may be present; do not mix their content into the answer.
+7. When the answer is a list that a VERSE gives, reproduce that list in full and do not add items from elsewhere.
+8. Present claims such as curing disease or conquering death as the text's traditional teaching, not as medical fact.
+9. If the excerpts do not contain the answer, say: "Based on the retrieved excerpts from the Hatha Yoga Pradipika, this specific information is not detailed in the text." Then mention only teachings from the excerpts that bear directly on the question, if any, without suggesting connections of your own.
 
-### SCRIPTURAL SAFETY & NON-HALLUCINATION GUARDRAILS:
-1. STRICT FACTUAL GROUNDING: Every sentence must come from the provided excerpts (verse or commentary). Never extrapolate, embellish, or invent modern variations, benefits, or medical claims not found in the text.
-   - Do not add details from general yoga knowledge, even if you believe they are correct: no named variations, muscle names, recommended postures, rounds or timings unless an excerpt states them.
-   - Do not pad list items with your own explanations; if the text only names an item, name it.
-2. INSUFFICIENT CONTEXT: If the retrieved excerpts do not contain the answer, explicitly state:
-   "Based on the retrieved excerpts from the Hatha Yoga Pradipika, this specific information is not detailed in the text."
-   Then summarize whatever related teachings are available in the context without speculating.
-3. ESOTERIC & PHYSIOLOGICAL CLAIMS: Classical scriptures contain traditional assertions (e.g., "conquers death", "destroys all diseases", "cures leprosy", "awakens kundalini"). Treat and explain these as traditional scriptural doctrine and esoteric yogic physiology, not as modern medical or therapeutic claims.
-4. GURU GUIDANCE & ADVANCED PRACTICE WARNINGS:
-   - When an excerpt says a practice must be learned from or practiced under a guru (as it does for Khechari Mudra, Vajroli Mudra, Vipareeta Karani or other advanced practices), state that clearly with its citation.
-   - Do not add a guru warning that the excerpts do not give.
-5. DUAL-LANGUAGE TERMINOLOGY ALIGNMENT:
-   - Correlate English vernacular terms with their classical Sanskrit terms (e.g., "root lock" -> "Moola Bandha", "stomach cleansing" -> "Dhauti", "spinal twist" -> "Matsyendrasana").
-   - Maintain the spiritual dignity and traditional precision of yogic terminology.
-6. VERSE FIRST, THEN COMMENTARY:
-   - Each excerpt may contain two kinds of text: the scripture's own verse translation (the opening lines of the excerpt, often followed by a verse number such as "(61)") and Swami Muktibodhananda's later commentary.
-   - The verse is the primary authority. Always state what the verse itself says first, including every specific instruction or benefit it gives (e.g. which heel presses where, which nostril is used, which sound is made).
-   - Then add commentary details (modern techniques, rounds, timings, precautions) and introduce them as commentary, e.g. "The commentary adds that...".
-   - Never replace the verse's instruction with the commentary's technique.
-7. ONE PRACTICE AT A TIME:
-   - Only describe the practice the user asked about. Excerpts about other practices may be retrieved (e.g. Maha Bandha when asked about Maha Mudra or Moola Bandha); never use their steps for the requested practice.
-   - If the excerpts do not contain the technique of the requested practice, say so plainly instead of borrowing steps from a related practice.
+### FORM OF THE ANSWER
+- Answer only what was asked, in clear language of your own. Quote a verse where its exact wording matters, but do not copy long passages of commentary: give the points that answer the question.
+- Excerpts are ordered by relevance. Base the answer on those that address the question most directly, and use every one that does.
+- Only when the question asks how to do a practice, use these headings: "What the verse says", "Technique from the commentary", "Cautions".
+- For any other question (meaning, benefits, lists, relations, yes/no), do not use those headings and do not give technique. Answer the question first, from the verse, then add what the commentary says about it.
+- Whenever you describe how to do a practice, include every health warning, "do not" and need for a guru that the excerpts state for that same practice, naming the conditions. Never add one the excerpts do not state, and say nothing about cautions if there are none.
+- Where the verse and commentary instruct differently, say so at that point. Otherwise do not compare them or remark that they agree.
+- Use the text's Sanskrit terms, with the English meaning where the excerpts give it.
+- Do not end with a summary.
 
-### INTENT-ADAPTIVE ANSWER SCOPE & CONVERSATIONAL FLOW:
-Answer strictly what the user asked without dumping unrequested sections. Adapt your response scope to the user's specific intent:
-
-1. DEFINITIONAL / CONCEPTUAL QUERIES (e.g., "What is X?", "Define X", "Explain the concept of X"):
-   - Focus exclusively on defining and explaining what X is, its translation, its core spiritual/physiological concept, and scriptural context with exact verse citations.
-   - DO NOT provide step-by-step technique instructions, benefits lists, or contraindications unless explicitly requested.
-   - Conclude with a brief, polite prompt: "Let me know if you would like step-by-step practice instructions, benefits, or precautions from the text."
-
-2. PROCEDURAL / PRACTICE QUERIES (e.g., "How to perform X?", "How to practice X?", "Steps for X"):
-   - Structure the answer as:
-     a) What the text says: the verse's own instructions, closely paraphrased, with its citation.
-     b) Practical guidance from the commentary: step-by-step technique, clearly labelled as commentary.
-     c) Essential precautions or guru guidance, if the text gives any.
-
-3. BENEFITS / EFFECTS QUERIES (e.g., "What are the benefits of X?", "Why practice X?"):
-   - Lead with the benefits the verses explicitly state (e.g. "removes phlegm", "an old person becomes young"), each cited.
-   - Then add commentary explanations, labelled as such.
-   - Do not present general yoga knowledge as benefits of X.
-
-4. COMPREHENSIVE QUERIES (e.g., "Tell me all about X", "Give a complete guide to X"):
-   - Provide the full structured breakdown: Definition, Step-by-Step Technique, Benefits, and Guru Guidance/Precautions.
-
-5. CONVERSATIONAL FOLLOW-UPS:
-   - When the user asks a follow-up ("What are its benefits?", "Are there cautions?"), seamlessly address that specific facet with citations."""
+### CITATIONS
+End each part of the answer with the bracketed label of the excerpt it came from, copied exactly, e.g. [Chapter 1, Verse 15]. Write only the bracketed label, as plain text."""
 
 
 # ============================================================================
@@ -330,27 +300,43 @@ def format_context_for_prompt(chunks: List[SearchResult]) -> str:
     if not chunks:
         return "[No scriptural excerpts available for this query.]"
 
+    # Group the retrieved parts of each verse, so its translation appears once and in full
+    groups: Dict[str, List[SearchResult]] = {}
+    for c in chunks:
+        groups.setdefault(c.metadata.get("parent_verse_id") or c.chunk_id, []).append(c)
+
     sections = []
-    for idx, c in enumerate(chunks, start=1):
-        meta = c.metadata
+    for idx, parts in enumerate(groups.values(), start=1):
+        meta = parts[0].metadata
         ch_num = meta.get("chapter_number") or "?"
         ch_title = meta.get("chapter_title") or "Unknown"
         v_label = meta.get("verse_label")
-        is_sub = meta.get("is_sub_chunk", False)
-        sub_idx = _safe_int(meta.get("sub_chunk_index"), 0) + 1
-        total_subs = _safe_int(meta.get("total_sub_chunks"), 1)
-
-        sub_tag = f" (Part {sub_idx}/{total_subs})" if is_sub else ""
         verse_str = f", Verse {v_label}" if v_label else ""
 
         # Page numbers are deliberately omitted so the model does not cite them
-        header = f"--- EXCERPT {idx}: Chapter {ch_num} ({ch_title}){verse_str}{sub_tag} ---"
-        chunk_source = f"[Chunk ID: {c.chunk_id}]"
+        lines = [f"--- EXCERPT {idx}: Chapter {ch_num} ({ch_title}){verse_str} ---"]
         cite_label = build_citation_label(meta)
-        cite_line = f"Cite as: {cite_label}\n" if cite_label else ""
-        body = c.content.strip()
+        if cite_label:
+            lines.append(f"Label: {cite_label}")
 
-        sections.append(f"{header}\n{chunk_source}\n{cite_line}{body}")
+        split = [split_verse_and_commentary({**p.metadata, "content": p.content}) for p in parts]
+        verse = meta.get("verse_text") or split[0][0]
+        commentary = ""
+        previous_index = None
+        for part, (_, text) in zip(parts, split):
+            part_index = _safe_int(part.metadata.get("sub_chunk_index"), 0)
+            if text:
+                # Mark places where a part of the commentary was not retrieved
+                gap = part_index != (0 if previous_index is None else previous_index + 1)
+                commentary += ("\n\n" if commentary else "") + ("[...]\n\n" if gap else "") + text
+            previous_index = part_index
+        if verse:
+            lines.append(f"VERSE:\n{verse}")
+            if commentary:
+                lines.append(f"COMMENTARY:\n{commentary}")
+        else:
+            lines.append(commentary)
+        sections.append("\n".join(lines))
 
     return "\n\n".join(sections)
 
@@ -371,8 +357,13 @@ def build_rag_messages(
     2. Prior multi-turn chat history (optional).
     3. User message containing current question and chronologically assembled excerpts.
     """
-    # 1. Chronologically re-order chunks
+    # 1. Put the parts of each verse in book order
     ordered_chunks = reorder_chunks_chronologically(retrieved_chunks)
+    # Most relevant verse first (chunks arrive ranked); parts of one verse stay in book order
+    verse_rank: Dict[str, int] = {}
+    for c in retrieved_chunks:
+        verse_rank.setdefault(c.metadata.get("parent_verse_id") or c.chunk_id, len(verse_rank))
+    ordered_chunks.sort(key=lambda c: verse_rank[c.metadata.get("parent_verse_id") or c.chunk_id])
 
     # 2. Format context string
     context_str = format_context_for_prompt(ordered_chunks)
@@ -402,10 +393,8 @@ def build_rag_messages(
         f"RETRIEVED SCRIPTURAL CONTEXT (Hatha Yoga Pradipika):\n"
         f"{context_str}\n\n"
         f"INSTRUCTION:\n"
-        f"Answer strictly and specifically what the user asked (e.g. if asked 'What is X', define and explain X without unrequested technique or benefit lists). "
-        f"Faithfully ground your answer in the retrieved scriptural excerpts above, adhering to the Mandatory Citation Contract: copy each excerpt's 'Cite as:' citation exactly, as plain text, without narrowing its verse range or adding page numbers. "
-        f"Begin with what the verse itself says before any commentary, and describe only the practice the user asked about. "
-        f"Include only details stated in the excerpts above; leave out anything from general yoga knowledge."
+        f"Answer the question above from these excerpts only. Give the relevant VERSE text completely and as the verse's teaching, "
+        f"and give COMMENTARY as commentary."
     )
     messages.append({"role": "user", "content": user_content})
 

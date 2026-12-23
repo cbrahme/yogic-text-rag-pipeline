@@ -147,5 +147,32 @@ class TestSectionVote(unittest.TestCase):
         self.assertTrue(all(r.metadata["chapter_number"] == 4 for r in results))
 
 
+class TestSplitVerseAndCommentary(unittest.TestCase):
+    """The verse translation is separated from the commentary by the book's layout."""
+
+    @staticmethod
+    def split(body, start, end, **extra):
+        from query_db import split_verse_and_commentary
+        return split_verse_and_commentary(
+            {"content": "[Book | Verse]\n\n" + body, "chunk_type": "verse", "verse_start": start, "verse_end": end, **extra})
+
+    def test_single_verse_with_heading(self):
+        self.assertEqual(self.split("MAHA MUDRA (attitude)\n\nPress the heel.\n\nComment.", 5, 5),
+                         ("MAHA MUDRA (attitude)\n\nPress the heel.", "Comment."))
+
+    def test_single_verse_cut_by_page_break(self):
+        self.assertEqual(self.split("Where is the fear\n\nof death?\n\nComment.", 5, 5),
+                         ("Where is the fear\n\nof death?", "Comment."))
+
+    def test_grouped_verses_with_number_on_its_own_line(self):
+        self.assertEqual(self.split("One.\n\n(6)\n\nTwo. (7)\n\nComment.", 6, 7), ("One.\n\n(6)\n\nTwo. (7)", "Comment."))
+
+    def test_grouped_verses_with_last_number_missing(self):
+        self.assertEqual(self.split("One. (6)\n\nTwo.\n\nComment.", 6, 7), ("One. (6)\n\nTwo.", "Comment."))
+
+    def test_later_part_has_no_verse(self):
+        self.assertEqual(self.split("[Verse 5 Context: Press.]\n\nMore.", 5, 5, sub_chunk_index=1), ("", "More."))
+
+
 if __name__ == "__main__":
     unittest.main()
